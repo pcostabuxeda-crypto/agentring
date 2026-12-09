@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APNS_HOSTS, type ApnsConfig } from "./push/apns.js";
+import type { NtfyConfig } from "./push/ntfy.js";
 
 export interface FcmClientConfig {
   project_id: string;
@@ -30,6 +31,8 @@ export interface Config {
   };
   /** APNs for iPhones; only the app publisher's key can push to the App Store app (docs/ios.md). */
   apns?: ApnsConfig;
+  /** Extra alert through ntfy when the agent calls (`NTFY_TOPIC`), for phones push can't wake. */
+  ntfy?: NtfyConfig;
   /** Voices the user may pick for calls (`AGENTRING_VOICES`); none = apps offer no choice. */
   voices?: VoiceOption[];
   /** URL template of voice samples, with `{voice}` and `{lang}` (`AGENTRING_VOICE_SAMPLE_URL`). */
@@ -198,6 +201,14 @@ export function loadConfig(): Config {
     };
   }
 
+  let ntfy: NtfyConfig | undefined;
+  const ntfyTopic = env("NTFY_TOPIC");
+  if (ntfyTopic) {
+    const server = env("NTFY_URL", "https://ntfy.sh")!.replace(/\/+$/, "");
+    if (!/^https?:\/\//.test(server)) throw new Error(`NTFY_URL must be an http(s) URL (got ${server})`);
+    ntfy = { server, topic: ntfyTopic, token: env("NTFY_TOKEN"), click: env("NTFY_CLICK") };
+  }
+
   return {
     host: env("HOST", "0.0.0.0")!,
     port,
@@ -211,6 +222,7 @@ export function loadConfig(): Config {
     fcm,
     apns,
     livekit,
+    ntfy,
     voices: parseVoices(env("AGENTRING_VOICES", "")!),
     voiceSampleUrl: voiceSampleUrl(env("AGENTRING_VOICE_SAMPLE_URL")),
   };
