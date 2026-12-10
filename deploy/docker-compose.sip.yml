@@ -1,0 +1,56 @@
+# Optional: also ring a real phone number through a SIP provider (e.g. Zadarma).
+# Use on top of docker-compose.local.yml:
+#   docker compose -f docker-compose.local.yml -f docker-compose.sip.yml --env-file .env.local up -d
+# .env.local: SIP_HOST, SIP_USER, SIP_FROM (caller id, E.164), SIP_CALL_TO (your phone, E.164)
+# and the SIP password in ./secrets/sip-password (owner 1000, the relay's user; mode 0400).
+# livekit-sip runs on the host network: it reaches the provider from behind NAT and finds
+# its public IP over STUN. Calls are outgoing only (no inbound trunk), so nothing is forwarded.
+services:
+  relay:
+    environment:
+      SIP_HOST: ${SIP_HOST:?set SIP_HOST in .env.local}
+      SIP_USER: ${SIP_USER:?set SIP_USER in .env.local}
+      SIP_FROM: ${SIP_FROM:?set SIP_FROM in .env.local}
+      SIP_CALL_TO: ${SIP_CALL_TO:?set SIP_CALL_TO in .env.local}
+      SIP_PASSWORD_FILE: /secrets/sip-password
+
+  livekit:
+    depends_on: [redis]
+
+  livekit-init:
+    environment:
+      LIVEKIT_REDIS_ADDRESS: redis:6379
+      SIP_REDIS_ADDRESS: 127.0.0.1:6390
+      SIP_LIVEKIT_URL: ws://${AGENTRING_HOST_IP}:7880
+    volumes:
+      - sip-config:/out/sip
+
+  redis:
+    image: redis:7.4.12-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6390:6379"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+
+  sip:
+    image: livekit/sip:v1.26.0
+    restart: unless-stopped
+    depends_on:
+      livekit-init:
+        condition: service_completed_successfully
+      livekit:
+        condition: service_started
+    network_mode: host
+    volumes:
+      - sip-config:/sip:ro
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+
+volumes:
+  sip-config:

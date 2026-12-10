@@ -5,6 +5,7 @@ import { ApiError, forbidden, notFound } from "../errors.js";
 import { newId, wellFormed } from "../ids.js";
 import type { Event, Schemas } from "../protocol.js";
 import { callMsLeft, checkCall, checkCallRate } from "../quota.js";
+import { SIP_DEVICE } from "../livekit.js";
 
 type Call = Schemas["Call"];
 type CallState = Schemas["CallState"];
@@ -347,6 +348,18 @@ export class Calls {
     return this.get(c.call_id)!;
   }
 
+  /** The user's phone number rings over SIP too; it counts as one more ringing phone. */
+  ringPhone(callId: string): void {
+    this.setPart(callId, SIP_DEVICE, "ringing");
+  }
+
+  /** The SIP call was picked up (LiveKit webhook): the same as a phone answering. */
+  phoneAnswered(callId: string): void {
+    const c = this.get(callId);
+    if (!c || this.part(callId, SIP_DEVICE) !== "ringing") return;
+    if (c.state === "ringing" || (c.state === "active" && Date.now() <= c.expires_at)) this.joinDevice(c, SIP_DEVICE);
+  }
+
   /**
    * Decline. A phone declining only stops its own ringing; the call becomes
    * `declined` when no phone is left ringing or on the call.
@@ -598,6 +611,13 @@ export function callRoutes(app: FastifyInstance, ctx: Ctx, calls: Calls): void {
           .catch((err: unknown) => req.log.warn({ err }, "could not create room")),
         joinFor(row.call_id, p),
       ]);
+      if (lk.dialPhone && row.direction === "agent_to_user" && !row.device_ids) {
+        calls.ringPhone(row.call_id);
+        // Stop ringing at 20 s at most, before the carrier's voicemail answers.
+        lk.dialPhone(roomName(ctx, row.call_id), Math.min(ctx.cfg.ringTimeoutS, 20)).catch((err: unknown) =>
+          req.log.warn({ err, call: row.call_id }, "could not ring the phone number"),
+        );
+      }
       req.log.info({ call: row.call_id, direction: row.direction, priority: row.priority }, "call created");
       return reply.code(201).send({ call: callFromRow(row), join });
     },
@@ -702,7 +722,10 @@ export function callRoutes(app: FastifyInstance, ctx: Ctx, calls: Calls): void {
       }
       const room = event.room?.name;
       const c = room?.startsWith(ctx.roomPrefix) ? calls.get(room.slice(ctx.roomPrefix.length)) : undefined;
-      if (c?.state === "active") {
+      if (c && event.event === "participant_joined" && event.participant?.identity === `device_${SIP_DEVICE}`) {
+        req.log.info({ call: c.call_id }, "phone number answered");
+        calls.phoneAnswered(c.call_id);
+      } else if (c?.state === "active") {
         const identity = event.participant?.identity ?? "";
         const left = event.event === "participant_left";
         if (event.event === "room_finished" || (left && identity === "agent")) {

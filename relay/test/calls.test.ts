@@ -441,3 +441,43 @@ describe("calls", () => {
     });
   });
 });
+
+describe("phone number over SIP", () => {
+  it("rings the number, answering makes the call active and hanging up ends it", async () => {
+    const b = await app();
+    await pairDevice(b);
+    const dialed: Array<[string, number]> = [];
+    b.livekit.dialPhone = async (room, ringS) => {
+      dialed.push([room, ringS]);
+    };
+    const { call } = (await placeCall(b)).json();
+    expect(dialed).toEqual([[call.call_id, 20]]);
+    const hook = (event: string) =>
+      b.app.inject({
+        method: "POST",
+        url: "/v1/livekit/webhook",
+        headers: { authorization: "ok", "content-type": "application/webhook+json" },
+        payload: JSON.stringify({ event, room: { name: call.call_id }, participant: { identity: "device_sip" } }),
+      });
+    await hook("participant_joined");
+    const got = await b.app.inject({ method: "GET", url: `/v1/calls/${call.call_id}`, headers: AGENT });
+    expect(got.json()).toMatchObject({ state: "active", device_id: "sip" });
+    expect(eventsOf(b).find((e) => e.type === "call.accept")).toMatchObject({ device_id: "sip" });
+    // the paired phone still ringing keeps a lone hang-up from ending the call until the ring window closes
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 60_000);
+    await hook("participant_left");
+    expect((await b.app.inject({ method: "GET", url: `/v1/calls/${call.call_id}`, headers: AGENT })).json().state).toBe("ended");
+  });
+
+  it("doesn't dial for a call targeted at specific phones", async () => {
+    const b = await app();
+    const dev = await pairDevice(b);
+    let n = 0;
+    b.livekit.dialPhone = async () => {
+      n++;
+    };
+    await placeCall(b, { reason: "x", device_ids: [dev.device_id] });
+    expect(n).toBe(0);
+  });
+});

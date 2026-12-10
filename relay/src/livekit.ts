@@ -1,4 +1,4 @@
-import { AccessToken, RoomServiceClient, WebhookReceiver, type WebhookEvent } from "livekit-server-sdk";
+import { AccessToken, RoomServiceClient, SipClient, WebhookReceiver, type WebhookEvent } from "livekit-server-sdk";
 import type { LiveKitConfig } from "./config.js";
 import type { Schemas } from "./protocol.js";
 
@@ -6,6 +6,9 @@ import type { Schemas } from "./protocol.js";
 export const TOKEN_TTL_S = 120;
 
 export type JoinInfo = Schemas["JoinInfo"];
+
+/** Device id of the phone number rung over SIP; its identity is `device_sip`, so the webhook treats it like a phone. */
+export const SIP_DEVICE = "sip";
 
 /** What the relay needs from LiveKit. Injectable so tests run without a LiveKit server. */
 export interface LiveKitService {
@@ -19,6 +22,8 @@ export interface LiveKitService {
   deleteRoom(room: string): Promise<void>;
   /** Verifies and parses a webhook request; throws if the signature is wrong. */
   receiveWebhook(body: string, authorization: string | undefined): Promise<WebhookEvent>;
+  /** Rings the user's phone number into the room, when SIP is configured. */
+  dialPhone?(room: string, ringS: number): Promise<void>;
 }
 
 export class LiveKitServer implements LiveKitService {
@@ -28,7 +33,11 @@ export class LiveKitServer implements LiveKitService {
   constructor(private readonly cfg: LiveKitConfig) {
     this.rooms = new RoomServiceClient(cfg.apiUrl, cfg.apiKey, cfg.apiSecret);
     this.receiver = new WebhookReceiver(cfg.apiKey, cfg.apiSecret);
+    const sip = cfg.sip;
+    if (sip) this.dialPhone = (room, ringS) => this.dial(sip, room, ringS);
   }
+
+  readonly dialPhone?: (room: string, ringS: number) => Promise<void>;
 
   async join(room: string, identity: string, name: string): Promise<JoinInfo> {
     const at = new AccessToken(this.cfg.apiKey, this.cfg.apiSecret, { identity, name, ttl: TOKEN_TTL_S });
@@ -53,5 +62,23 @@ export class LiveKitServer implements LiveKitService {
 
   receiveWebhook(body: string, authorization: string | undefined): Promise<WebhookEvent> {
     return this.receiver.receive(body, authorization);
+  }
+
+  private async dial(sip: NonNullable<LiveKitConfig["sip"]>, room: string, ringS: number): Promise<void> {
+    await new SipClient(this.cfg.apiUrl, this.cfg.apiKey, this.cfg.apiSecret).createSipParticipant(
+      "",
+      sip.to,
+      room,
+      {
+        fromNumber: sip.from,
+        participantIdentity: `device_${SIP_DEVICE}`,
+        participantName: "phone",
+        // Hang up before the carrier's voicemail picks up, and cap what a stuck call costs.
+        ringingTimeout: ringS,
+        maxCallDuration: 15 * 60,
+      },
+      // A partial protobuf message: the SDK builds the SIPOutboundConfig from it (transport: auto).
+      { hostname: sip.host, authUsername: sip.user, authPassword: sip.password } as never,
+    );
   }
 }
