@@ -236,14 +236,6 @@ export function loadConfig(): Config {
     ntfy = { server, topic: ntfyTopic, token: env("NTFY_TOKEN"), click: env("NTFY_CLICK") };
   }
 
-  let ntfy: NtfyConfig | undefined;
-  const ntfyTopic = env("NTFY_TOPIC");
-  if (ntfyTopic) {
-    const server = env("NTFY_URL", "https://ntfy.sh")!.replace(/\/+$/, "");
-    if (!/^https?:\/\//.test(server)) throw new Error(`NTFY_URL must be an http(s) URL (got ${server})`);
-    ntfy = { server, topic: ntfyTopic, token: env("NTFY_TOKEN"), click: env("NTFY_CLICK") };
-  }
-
   return {
     host: env("HOST", "0.0.0.0")!,
     port,
