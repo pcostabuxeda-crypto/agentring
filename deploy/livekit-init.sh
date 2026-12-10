@@ -34,5 +34,24 @@ if [ -n "${LIVEKIT_NODE_IP:-}" ]; then external=false; else external=true; fi
 sed -e "s/REPLACE_WITH_LIVEKIT_API_KEY/$KEY/" \
     -e "s/use_external_ip: false/use_external_ip: $external/" \
     /in/livekit.yaml > /out/livekit/livekit.yaml
+# Phone numbers over SIP (docker-compose.sip.yml): LiveKit and livekit-sip talk through Redis.
+if [ -n "${LIVEKIT_REDIS_ADDRESS:-}" ]; then
+  printf 'redis:\n  address: %s\n' "$LIVEKIT_REDIS_ADDRESS" >> /out/livekit/livekit.yaml
+  cat > /out/sip/config.yaml <<EOF2
+api_key: $KEY
+api_secret: $(cat "$SECRET_FILE")
+ws_url: $SIP_LIVEKIT_URL
+redis:
+  address: $SIP_REDIS_ADDRESS
+sip_port: 5060
+rtp_port: 20000-20100
+use_external_ip: true
+${SIP_LOCAL_NET:+local_net: $SIP_LOCAL_NET}
+logging:
+  level: info
+EOF2
+  chown 65534:65534 /out/sip/config.yaml
+  chmod 0400 /out/sip/config.yaml
+fi
 chmod 0444 /out/livekit/livekit.yaml
 echo "LiveKit configured (key id $KEY, node IP ${LIVEKIT_NODE_IP:-auto via STUN})"

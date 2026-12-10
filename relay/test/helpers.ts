@@ -17,6 +17,7 @@ export class FakePush implements PushProvider {
 export class FakeLiveKit implements LiveKitService {
   created: string[] = [];
   deleted: string[] = [];
+  dialPhone?: (room: string, ringS: number) => Promise<void>;
   async join(room: string, identity: string): Promise<JoinInfo> {
     return { livekit_url: "wss://lk.test", livekit_token: `tok:${room}:${identity}`, room, identity, expires_at: Date.now() + 120_000 };
   }

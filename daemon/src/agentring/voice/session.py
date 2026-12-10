@@ -222,6 +222,7 @@ class CallSession:
 
         self.room.on("participant_connected", self._on_join)
         self.room.on("participant_disconnected", self._on_leave)
+        self.room.on("participant_attributes_changed", self._on_attributes)
         self.room.on("track_subscribed", self._on_track)
         self.room.on("disconnected", lambda reason: self.finish(f"disconnected ({reason})"))
 
@@ -256,6 +257,10 @@ class CallSession:
     # ------------------------------------------------------------ room events
 
     def _on_join(self, p: rtc.RemoteParticipant) -> None:
+        # A phone number dialled over SIP is in the room while it still rings: wait for the pick-up.
+        if p.attributes.get("sip.callStatus", "active") != "active":
+            log.info("%s is ringing (%s)", self.name(p.identity), p.identity)
+            return
         name = self.name(p.identity)
         log.info("%s joined (%s)", name, p.identity)
         if self._empty:
@@ -270,6 +275,10 @@ class CallSession:
             self.notify(self.prompts.joined.format(name=name, names=self.names(), reason=self.info.reason), respond=True)
         self.answered_at = self.answered_at or time.time()
         self.answered.set()
+
+    def _on_attributes(self, changed: dict[str, str], p: rtc.Participant) -> None:
+        if changed.get("sip.callStatus") == "active" and isinstance(p, rtc.RemoteParticipant):
+            self._on_join(p)
 
     def _on_leave(self, p: rtc.RemoteParticipant) -> None:
         if p.identity in self.room.remote_participants:

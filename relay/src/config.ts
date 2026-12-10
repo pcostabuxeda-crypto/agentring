@@ -51,6 +51,18 @@ export interface LiveKitConfig {
   apiUrl: string;
   apiKey: string;
   apiSecret: string;
+  /** Optional: also ring a real phone number through a SIP provider (needs livekit-sip). */
+  sip?: SipConfig;
+}
+
+export interface SipConfig {
+  host: string;
+  user: string;
+  password: string;
+  /** Caller id: a number the provider lets this account use. */
+  from: string;
+  /** The user's phone, E.164. */
+  to: string;
 }
 
 export const ANDROID_PACKAGE = "dev.agentring.app";
@@ -199,6 +211,29 @@ export function loadConfig(): Config {
       apiKey: lkKey,
       apiSecret: lkSecret,
     };
+    const sipTo = env("SIP_CALL_TO");
+    if (sipTo) {
+      const pwFile = env("SIP_PASSWORD_FILE");
+      const sip = {
+        host: env("SIP_HOST") ?? "",
+        user: env("SIP_USER") ?? "",
+        password: pwFile ? readFileSync(pwFile, "utf8").trim() : "",
+        from: env("SIP_FROM") ?? "",
+        to: sipTo,
+      };
+      if (!sip.host || !sip.user || !sip.password || !sip.from) {
+        throw new Error("SIP_CALL_TO needs SIP_HOST, SIP_USER, SIP_PASSWORD_FILE and SIP_FROM");
+      }
+      livekit.sip = sip;
+    }
+  }
+
+  let ntfy: NtfyConfig | undefined;
+  const ntfyTopic = env("NTFY_TOPIC");
+  if (ntfyTopic) {
+    const server = env("NTFY_URL", "https://ntfy.sh")!.replace(/\/+$/, "");
+    if (!/^https?:\/\//.test(server)) throw new Error(`NTFY_URL must be an http(s) URL (got ${server})`);
+    ntfy = { server, topic: ntfyTopic, token: env("NTFY_TOKEN"), click: env("NTFY_CLICK") };
   }
 
   let ntfy: NtfyConfig | undefined;
