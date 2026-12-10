@@ -614,8 +614,10 @@ export function callRoutes(app: FastifyInstance, ctx: Ctx, calls: Calls): void {
       if (lk.dialPhone && row.direction === "agent_to_user" && !row.device_ids) {
         calls.ringPhone(row.call_id);
         // Stop ringing at 20 s at most, before the carrier's voicemail answers.
-        lk.dialPhone(roomName(ctx, row.call_id), Math.min(ctx.cfg.ringTimeoutS, 20)).catch((err: unknown) =>
-          req.log.warn({ err, call: row.call_id }, "could not ring the phone number"),
+        // The SIP participant is in the room while it rings: only the pick-up answers the call.
+        lk.dialPhone(roomName(ctx, row.call_id), Math.min(ctx.cfg.ringTimeoutS, 20)).then(
+          () => calls.phoneAnswered(row.call_id),
+          (err: unknown) => req.log.info({ err: String(err), call: row.call_id }, "phone number not answered"),
         );
       }
       req.log.info({ call: row.call_id, direction: row.direction, priority: row.priority }, "call created");
@@ -722,10 +724,7 @@ export function callRoutes(app: FastifyInstance, ctx: Ctx, calls: Calls): void {
       }
       const room = event.room?.name;
       const c = room?.startsWith(ctx.roomPrefix) ? calls.get(room.slice(ctx.roomPrefix.length)) : undefined;
-      if (c && event.event === "participant_joined" && event.participant?.identity === `device_${SIP_DEVICE}`) {
-        req.log.info({ call: c.call_id }, "phone number answered");
-        calls.phoneAnswered(c.call_id);
-      } else if (c?.state === "active") {
+      if (c?.state === "active") {
         const identity = event.participant?.identity ?? "";
         const left = event.event === "participant_left";
         if (event.event === "room_finished" || (left && identity === "agent")) {

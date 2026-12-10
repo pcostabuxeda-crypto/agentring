@@ -447,8 +447,10 @@ describe("phone number over SIP", () => {
     const b = await app();
     await pairDevice(b);
     const dialed: Array<[string, number]> = [];
-    b.livekit.dialPhone = async (room, ringS) => {
+    let pickUp = () => {};
+    b.livekit.dialPhone = (room, ringS) => {
       dialed.push([room, ringS]);
+      return new Promise((res) => (pickUp = res));
     };
     const { call } = (await placeCall(b)).json();
     expect(dialed).toEqual([[call.call_id, 20]]);
@@ -459,7 +461,11 @@ describe("phone number over SIP", () => {
         headers: { authorization: "ok", "content-type": "application/webhook+json" },
         payload: JSON.stringify({ event, room: { name: call.call_id }, participant: { identity: "device_sip" } }),
       });
+    // in the room while it rings: not answered yet
     await hook("participant_joined");
+    expect((await b.app.inject({ method: "GET", url: `/v1/calls/${call.call_id}`, headers: AGENT })).json().state).toBe("ringing");
+    pickUp();
+    await flush();
     const got = await b.app.inject({ method: "GET", url: `/v1/calls/${call.call_id}`, headers: AGENT });
     expect(got.json()).toMatchObject({ state: "active", device_id: "sip" });
     expect(eventsOf(b).find((e) => e.type === "call.accept")).toMatchObject({ device_id: "sip" });

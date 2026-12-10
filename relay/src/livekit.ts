@@ -22,7 +22,7 @@ export interface LiveKitService {
   deleteRoom(room: string): Promise<void>;
   /** Verifies and parses a webhook request; throws if the signature is wrong. */
   receiveWebhook(body: string, authorization: string | undefined): Promise<WebhookEvent>;
-  /** Rings the user's phone number into the room, when SIP is configured. */
+  /** Rings the user's phone number into the room, when SIP is configured; resolves once it is picked up. */
   dialPhone?(room: string, ringS: number): Promise<void>;
 }
 
@@ -76,6 +76,7 @@ export class LiveKitServer implements LiveKitService {
         // Hang up before the carrier's voicemail picks up, and cap what a stuck call costs.
         ringingTimeout: ringS,
         maxCallDuration: 15 * 60,
+        waitUntilAnswered: true,
       },
       // A partial protobuf message: the SDK builds the SIPOutboundConfig from it (transport: auto).
       { hostname: sip.host, authUsername: sip.user, authPassword: sip.password } as never,
