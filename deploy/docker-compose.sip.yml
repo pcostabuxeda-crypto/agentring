@@ -31,6 +31,7 @@ services:
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "127.0.0.1:6390:6379"
+    user: "999:1000" # the image's redis user, so its entrypoint doesn't need setuid
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
