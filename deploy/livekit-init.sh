@@ -46,6 +46,7 @@ redis:
 sip_port: 5060
 rtp_port: 20000-20100
 use_external_ip: true
+${SIP_LOCAL_NET:+local_net: $SIP_LOCAL_NET}
 logging:
   level: info
 EOF2

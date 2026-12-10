@@ -22,6 +22,8 @@ services:
       LIVEKIT_REDIS_ADDRESS: redis:6379
       SIP_REDIS_ADDRESS: 127.0.0.1:6390
       SIP_LIVEKIT_URL: ws://${AGENTRING_HOST_IP}:7880
+      # The LAN the host reaches the internet through (else livekit-sip may pick docker0).
+      SIP_LOCAL_NET: ${SIP_LOCAL_NET:-}
     volumes:
       - sip-config:/out/sip
 
