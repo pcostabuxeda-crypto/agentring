@@ -16,6 +16,7 @@ import { type Limits, UNLIMITED } from "./quota.js";
 import { PushDispatcher } from "./push/dispatcher.js";
 import { ApnsProvider, type ApnsSender } from "./push/apns.js";
 import { FcmProvider } from "./push/fcm.js";
+import { ntfyAlert } from "./push/ntfy.js";
 import type { PushProvider } from "./push/push-provider.js";
 import { Calls, callRoutes, targetsOf } from "./routes/calls.js";
 import { messageRoutes } from "./routes/messages.js";
@@ -145,6 +146,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<Bu
     cfg.agentName,
   );
   events.onEvent((e) => dispatcher.handle(e));
+  if (cfg.ntfy) events.onEvent(ntfyAlert(cfg.ntfy, app.log));
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof ApiError) {
